@@ -335,6 +335,8 @@ impl Capture {
                 protected_packages.insert(package);
             }
         }
+        let mut excluded = output_dirs(&self.workspace, &target);
+        excluded.push(self.config.cache_dir.clone());
         for script in &self.scripts {
             let out = PathBuf::from(
                 script["out_dir"]
@@ -366,7 +368,7 @@ impl Capture {
             walk(
                 &mut inputs,
                 manifest.parent().context("script package directory")?,
-                &[target.clone(), self.config.cache_dir.clone()],
+                &excluded,
                 true,
             )?;
             for line in std::fs::read_to_string(stdout)?.lines() {
@@ -645,14 +647,23 @@ fn walk_bounded(
     Ok(())
 }
 
+/// The Cargo output directories the evidence walks leave out: the observed
+/// target and, for a check kache moved into `target/check`, the default target
+/// around it, which holds the builds' outputs.
+fn output_dirs(workspace: &Path, target: &Path) -> Vec<PathBuf> {
+    let mut dirs = vec![target.to_path_buf()];
+    let default = workspace.join("target");
+    if target == crate::cargo_proxy::check_targets::check_dir(&default) {
+        dirs.push(default);
+    }
+    dirs
+}
+
 fn source_snapshot(workspace: &Path, target: &Path, cache: &Path) -> Result<Snapshot> {
     let mut snapshot = Snapshot::new();
-    walk(
-        &mut snapshot,
-        workspace,
-        &[target.to_path_buf(), cache.to_path_buf()],
-        true,
-    )?;
+    let mut excluded = output_dirs(workspace, target);
+    excluded.push(cache.to_path_buf());
+    walk(&mut snapshot, workspace, &excluded, true)?;
     for dir in workspace.ancestors() {
         for name in [".cargo/config", ".cargo/config.toml"] {
             let path = dir.join(name);
@@ -1855,6 +1866,31 @@ mod tests {
         rollback(&[(original.clone(), aside.clone())]);
         assert_eq!(std::fs::read(&original).unwrap(), b"keep");
         assert!(!aside.exists());
+    }
+
+    #[test]
+    fn a_check_in_target_check_leaves_the_build_outputs_out_of_the_evidence() {
+        let workspace = tempfile::tempdir().unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        let source = workspace.path().join("lib.rs");
+        std::fs::write(&source, "").unwrap();
+        let default = workspace.path().join("target");
+        let check = crate::cargo_proxy::check_targets::check_dir(&default);
+        std::fs::create_dir_all(&check).unwrap();
+        // A build output over the evidence limit, as a debug binary is.
+        let debug = default.join("debug");
+        std::fs::create_dir(&debug).unwrap();
+        std::fs::File::create(debug.join("app"))
+            .unwrap()
+            .set_len(MAX_RECEIPT + 1)
+            .unwrap();
+        let snapshot = source_snapshot(workspace.path(), &check, cache.path()).unwrap();
+        assert!(snapshot.contains_key(&source));
+        assert!(snapshot.keys().all(|path| !path.starts_with(&default)));
+        // Any other target leaves the default target in the evidence.
+        let other = workspace.path().join("other");
+        std::fs::create_dir(&other).unwrap();
+        assert!(source_snapshot(workspace.path(), &other, cache.path()).is_err());
     }
 
     #[cfg(unix)]

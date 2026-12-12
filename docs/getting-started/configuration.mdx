@@ -418,6 +418,10 @@ Explicit target or build directories, command-line configuration overrides,
 Cargo config includes and unknown aliases retain Cargo's configured layout.
 A check's first run in the separate directory may restore or compile its units.
 
+A [recorded](#recorded-command-cleanup) check in `<workspace>/target/check`
+leaves the whole `<workspace>/target` out of its workspace walk, because the
+builds' outputs there are not inputs of the check.
+
 ### Target directory cleanup
 
 Builds through Kache record the target directories they use; `kache clean --dry-run` lists them. The daemon checks that list at most once an hour, when the machine is quiet, and removes:

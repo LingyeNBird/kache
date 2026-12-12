@@ -6,7 +6,7 @@
 //! repair Cargo's unit identities, so `kache cargo -- ...` removes only that
 //! duplicate source before Cargo computes them.
 
-mod check_targets;
+pub(crate) mod check_targets;
 mod lease_scope;
 
 use anyhow::{Context, Result, bail};
