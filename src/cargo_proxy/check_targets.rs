@@ -71,7 +71,7 @@ pub(super) fn plan(
         return None;
     }
     let target = root.join("target");
-    let check = target.join("check");
+    let check = check_dir(&target);
     if [&target, &check]
         .into_iter()
         .any(|path| std::fs::symlink_metadata(path).is_ok_and(|meta| !meta.is_dir()))
@@ -82,6 +82,12 @@ pub(super) fn plan(
         target: check,
         config: snapshots,
     })
+}
+
+/// The directory direct checks use inside a workspace's default target
+/// directory `target`.
+pub(crate) fn check_dir(target: &Path) -> PathBuf {
+    target.join("check")
 }
 
 pub(super) fn apply(command: &mut Command, plan: Plan) {
